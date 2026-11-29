@@ -8,6 +8,7 @@ import hashlib
 import os
 
 import settings
+from browse import SHOW_SELECT, show_row
 from common import ApiError
 from db import transaction
 
@@ -106,6 +107,24 @@ def save_image(con, show_id, kind, data, caption=None, source_url=None):
     for file in old:
         _unlink_if_unused(con, file)
     return iid
+
+
+def list_posters(con, *, editor):
+    """[{"show": a show row (browse.show_row), "poster": {"id", "url", "caption"}}] for each show with a poster this
+    requester may see. Editors get every poster, upcoming shows first, then newest first (sort_date, then id). The
+    public gets attended shows' posters only, and none at all unless PUBLIC_POSTERS=1 (the same rule as visible_file)."""
+    if not editor and not settings.PUBLIC_POSTERS:
+        return []
+    where = "" if editor else " AND s.status = 'attended'"
+    rows = con.execute("SELECT i.id, i.show_id, i.file, i.caption FROM image i JOIN show s ON s.id = i.show_id "
+                       f"WHERE i.kind = 'poster'{where} "
+                       "ORDER BY s.status = 'upcoming' DESC, s.sort_date DESC, s.id DESC").fetchall()
+    out = []
+    for img in rows:
+        show = con.execute(f"{SHOW_SELECT} WHERE s.id = ?", (img["show_id"],)).fetchone()
+        poster = _item({"id": img["id"], "kind": "poster", "file": img["file"], "caption": img["caption"]}, editor)
+        out.append({"show": show_row(con, show), "poster": poster})
+    return out
 
 
 def list_images(con, show_id, *, editor):
