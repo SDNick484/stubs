@@ -21,7 +21,7 @@ python3 app.py                                      # dev server on 127.0.0.1:87
 ```
 
 Run the whole gate before every commit. CI (`.github/workflows/ci.yml`) runs the same in the jobs Lint, UI smoke,
-Python 3.10–3.13 and Alpine. The UI smoke job runs `tests/test_*_ui.py` with Playwright and Chromium at 412 px and
+Python 3.12–3.14 and Alpine. The UI smoke job runs `tests/test_*_ui.py` with Playwright and Chromium at 412 px and
 fails on any skip (`STUBS_UI_REQUIRED=1`); the other jobs leave those files out. Locally they run when Playwright and
 its Chromium are installed (`pip install playwright && python -m playwright install chromium`) and skip otherwise.
 The MCP job runs `tests/test_mcp_*.py` with `requirements-mcp.txt` and httpx and fails on any skip
@@ -31,7 +31,7 @@ The MCP job runs `tests/test_mcp_*.py` with `requirements-mcp.txt` and httpx and
 
 ## Rules that must keep holding
 
-- Python 3.10–3.13 (no newer syntax or stdlib). Runtime dependencies are only the Alpine packages `py3-flask
+- Python 3.12–3.14 (no newer syntax or stdlib). Runtime dependencies are only the Alpine packages `py3-flask
   py3-gunicorn py3-jwt py3-cryptography`, plus `sqlite` for the backup. Everything else is the standard library
   (`urllib.request`, `html.parser`, `csv`, `json`, `ipaddress`, `socket`, `unicodedata`): no requests, no Pillow, no
   BeautifulSoup. Dev only: pytest, `ruff==0.16.9`, `shellcheck-py==0.11.0.1`, playwright (UI smoke job).
