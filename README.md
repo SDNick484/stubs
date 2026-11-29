@@ -6,7 +6,7 @@ Flask + SQLite, a phone-first single page, a map with a year strip, and an evide
 - Import a CSV of shows, review what it will do, approve. Re-importing never duplicates a show or overwrites a hand
   edit.
 - Edit shows, lineups, artists and venues by hand; merge duplicates.
-- Browse by show, artist ("every time I've seen X", in any role), venue, year and city; stats.
+- Browse by show, artist ("every time I've seen X", in any role), venue, year and city; stats; a grid of the show posters.
 - Sources and confidence on every show and lineup entry, with a list of facts still to confirm.
 - Upcoming shows, and a "Did you go?" list once they pass.
 - Posters, photos and ticket stubs; a live setlist.fm panel.

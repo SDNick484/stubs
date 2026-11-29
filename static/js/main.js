@@ -83,6 +83,11 @@ import { showStats } from "./stats.js";
 route("stats", showStats);
 headerLink("#/stats", "Stats", { order: 60 });
 
+// ==== Posters page: #/posters, a grid of the posters on shows that have one
+import { showPosters } from "./posters.js";
+route("posters", showPosters);
+headerLink("#/posters", "Posters", { order: 62 });
+
 
 // ==== Task 11: Show editing
 import { renderEditPanel, renderEditShow, renderNewShow } from "./edit.js";

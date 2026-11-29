@@ -110,7 +110,8 @@ setlistfm.py      setlist.fm client (Task 18, per act since #40): search(artist,
                   Unavailable. Routes in app.py: GET .../shows/<id>/setlist, GET /admin/api/shows/<id>/setlistfm/search
                   [?lineup_id=], PUT/DELETE /admin/api/shows/<id>/lineup/<lineup_id>/setlistfm
 images.py         posters, photos, stubs (spec 7.9): MAX_IMAGE_BYTES, sniff_image, save_image, list_images, update_image,
-                  delete_image, visible_file (who may see a file); routes in app.py under Task 17
+                  delete_image, visible_file (who may see a file), list_posters (the posters page: GET /api/posters and
+                  /admin/api/posters); routes in app.py under Task 17
 merge.py          merge_artists, merge_venues (atomic; aliases and former names kept, shows' version bumped; an artist
                   merge folds songs by title/alias and moves a folded entry's stored setlist like its setlist_link),
                   search_artists, search_venues (GET /admin/api/artists|venues?q=, also Task 11's venue picker); an artist merge
@@ -188,6 +189,7 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
                   renderShowRow, parseHash, matchRoute, pickRoute; no DOM at import), api.js (get, send, ApiError),
                   registry.js (registerShowPanel, registerAdminCard, showPanels, adminCards), admin.js (#/admin)
   stats.js        #/stats: renderBars, cityHref, renderStats
+  posters.js      #/posters (header link Posters, order 62): the grid of show posters, renderPosters, showPosters
   companions.js   the With show panel (order 40) and #/admin/people
   venueedit.js    #/admin/venue/<id>/edit and the "Edit venue" link on the venue page under /admin: renderNameRow,
                   renderVenueForm, changedFields

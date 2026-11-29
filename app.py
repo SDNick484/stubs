@@ -737,6 +737,18 @@ def delete_image(image_id):
     return jsonify(ok=True)
 
 
+@app.get("/api/posters")
+@public_read
+def public_posters():
+    return jsonify(images.list_posters(db(), editor=is_editor()))
+
+
+@app.get("/admin/api/posters")
+@editor_required
+def admin_posters():
+    return jsonify(images.list_posters(db(), editor=True))
+
+
 def _serve_image(name, editor):
     if not editor and not settings.PUBLIC_VIEW:
         raise ApiError(404, "Not found")
