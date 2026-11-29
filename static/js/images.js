@@ -16,6 +16,18 @@ export function groupImages(list) {
   return out;
 }
 
+// The server's limit (images.MAX_IMAGE_BYTES; tests/test_images.py keeps the two equal). A file over it is refused here,
+// before it is sent: through the tunnel, the server's own 413 for a big upload can be lost and the form says nothing.
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+// A chosen File (or nothing yet) -> what's wrong with uploading it, or null. Sizes are in MB of 1024 * 1024 bytes,
+// rounded up, so a file just over the limit never reads as "8.0 MB".
+export function uploadProblem(file) {
+  if (!file || file.size <= MAX_IMAGE_BYTES) return null;
+  const mb = (Math.ceil((file.size / (1024 * 1024)) * 10) / 10).toFixed(1);
+  return `That file is over 8 MB (${mb} MB). Save it as a JPEG or make it smaller.`;
+}
+
 const KIND = { poster: "poster", photo: "photo", stub: "ticket stub" };
 const altText = image => (image.caption ? image.caption : `Show ${KIND[image.kind] ?? "picture"}`);
 
@@ -98,13 +110,14 @@ export async function renderPicturesPanel(el, show) {
     state.captioning = null;
     paint();
   };
-  const fail = e => {
+  const say = message => {
     const p = el.querySelector(".pic-upload .error");
     if (p) {
-      p.textContent = e?.error ?? "Something went wrong. Try again.";
-      p.hidden = false;
+      p.textContent = message ?? "";
+      p.hidden = !message;
     }
   };
+  const fail = e => say(e?.error ?? "Something went wrong. Try again.");
   // Moving swaps two neighbours of one kind, then renumbers that kind 1..n so equal positions can't linger.
   const move = async (id, step) => {
     const image = list.find(i => String(i.id) === id);
@@ -142,11 +155,24 @@ export async function renderPicturesPanel(el, show) {
       fail(err);
     }
   });
+  // Choosing a file says at once whether it can be uploaded.
+  el.addEventListener("change", e => {
+    if (e.target.matches?.(".pic-upload input[type=file]")) say(uploadProblem(e.target.files[0]));
+  });
   el.addEventListener("submit", async e => {
     e.preventDefault();
     const form = e.target;
+    const button = form.querySelector("button[type=submit]");
     try {
       if (form.dataset.act === "upload") {
+        const problem = uploadProblem(form.elements.file.files[0]);
+        if (problem) {
+          say(problem);
+          return;
+        }
+        say(null);
+        button.disabled = true;
+        button.textContent = "Uploading…";
         await send("POST", `/admin/api/shows/${show.id}/images`, new FormData(form));
       } else if (form.dataset.act === "caption-save") {
         await send("PATCH", `/admin/api/images/${form.dataset.id}`, { caption: form.elements.caption.value });
@@ -156,6 +182,11 @@ export async function renderPicturesPanel(el, show) {
       await reload();
     } catch (err) {
       fail(err);
+    } finally {
+      if (button?.isConnected) {
+        button.disabled = false;
+        if (form.dataset.act === "upload") button.textContent = "Upload";
+      }
     }
   });
   paint();

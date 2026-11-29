@@ -204,7 +204,8 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
   songs.js        #/song/<id> and, around the artist page (main.js wraps Task 8's showArtist), "Songs heard" and "Never
                   heard" (#44); editors paste the catalog, merge a song ("Merge 'X' into 'Y'? 3 plays move.").
                   heardLabel, renderHeard, renderNeverHeard, renderMergeConfirm, renderPlay, renderSong, showSong
-  images.js       the Pictures show panel (order 10): groupImages, renderPictures, renderPicturesPanel
+  images.js       the Pictures show panel (order 10): groupImages, renderPictures, renderPicturesPanel, MAX_IMAGE_BYTES,
+                  uploadProblem (a file over the limit is refused before upload; tests/test_images.py keeps it equal)
   musicbrainz.js  the artist page's MusicBrainz link and editor Link / Change / Unlink, #/admin/artists (Suggest, Suggest for
                   all unlinked, Link all exact) and the "Artists without a MusicBrainz link (N)" card (order 45):
                   renderMbBlock, mountMbControls, renderSuggestion, renderCandidate, renderMergeLink

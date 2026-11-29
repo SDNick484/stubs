@@ -1,8 +1,10 @@
 """Task 17: posters, photos and stubs. Images are tiny generated files (magic bytes, or a real one-pixel PNG)."""
 import io
 import os
+import re
 import struct
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -239,3 +241,14 @@ def test_update_and_delete_directly(con, show):
     assert (row["caption"], row["position"]) == ("Sunset", 4)
     images.delete_image(con, iid)
     assert files() == []
+
+
+def test_the_browser_checks_the_same_size_limit_as_the_server():
+    """static/js/images.js refuses an oversized file before sending it; its limit must be this one."""
+    js = (Path(__file__).resolve().parent.parent / "static" / "js" / "images.js").read_text(encoding="utf-8")
+    m = re.search(r"export const MAX_IMAGE_BYTES = ([\d *]+);", js)
+    assert m, "images.js should export MAX_IMAGE_BYTES as a product of whole numbers"
+    product = 1
+    for factor in m.group(1).split("*"):
+        product *= int(factor)
+    assert product == images.MAX_IMAGE_BYTES
