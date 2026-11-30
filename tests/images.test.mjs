@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { groupImages, renderPictures } from "../static/js/images.js";
+import { MAX_IMAGE_BYTES, groupImages, renderPictures, uploadProblem } from "../static/js/images.js";
 
 const poster = { id: 1, kind: "poster", url: "/images/1-poster-aaa.png", caption: "Tour poster" };
 const photo = { id: 2, kind: "photo", url: "/images/1-photo-bbb.jpg", caption: null };
@@ -39,4 +39,19 @@ test("renderPictures escapes captions and urls", () => {
   assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(html, /"onerror="/);
   assert.match(html, /&lt;script&gt;/);
+});
+
+test("uploadProblem passes a file up to the limit and names the size of one over it", () => {
+  assert.equal(MAX_IMAGE_BYTES, 8 * 1024 * 1024);
+  assert.equal(uploadProblem({ size: 2_744_751 }), null);
+  assert.equal(uploadProblem({ size: MAX_IMAGE_BYTES }), null);
+  assert.equal(uploadProblem({ size: 12_971_514 }),
+    "That file is over 8 MB (12.4 MB). Save it as a JPEG or make it smaller.");
+  assert.equal(uploadProblem({ size: MAX_IMAGE_BYTES + 1 }),
+    "That file is over 8 MB (8.1 MB). Save it as a JPEG or make it smaller.");
+});
+
+test("uploadProblem has nothing to say before a file is chosen", () => {
+  assert.equal(uploadProblem(undefined), null);
+  assert.equal(uploadProblem(null), null);
 });
