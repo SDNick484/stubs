@@ -37,6 +37,7 @@ import mcp_http  # noqa: E402
 import mcp_remote  # noqa: E402
 import mcp_server  # noqa: E402
 from conftest import READ_KEY, WRITE_KEY, mk_show, mk_venue  # noqa: E402
+from test_mcp_server import unwrapped  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM_COMMIT = "fc64077c165c5b182f30c59b4ab91a3492831fed"
@@ -227,7 +228,7 @@ def test_a_signed_in_call_reads_stubs_with_the_read_key(client, token, loopback,
     sid = open_session(client, tok)
     msg = call_tool(client, tok, sid, "times_seen", {"artist": "The Paper Lanterns"})
     assert msg["result"]["isError"] is False
-    out = msg["result"]["structuredContent"]["result"]
+    out = unwrapped(msg["result"]["structuredContent"])
     assert out["times"] == 1 and out["shows"][0]["venue"] == "Granite Hall"
     assert loopback.requests and all(auth == f"Bearer {READ_KEY}" for _, _, auth in loopback.requests)
 
@@ -261,7 +262,7 @@ def test_import_level_sends_a_batch_to_review(env, signing_key, loopback, histor
         sid = open_session(c, tok)
         msg = call_tool(c, tok, sid, "import_shows", {"label": "Ticket emails", "shows": [SHOW]})
     assert msg["result"]["isError"] is False
-    out = msg["result"]["structuredContent"]["result"]
+    out = unwrapped(msg["result"]["structuredContent"])
     assert out["counts"]["new"] == 1 and out["review_link"] == f"/admin#/admin/import/{out['batch_id']}"
     assert con.execute("SELECT status FROM import_batch").fetchone()[0] == "pending"
     assert con.execute("SELECT COUNT(*) FROM show").fetchone()[0] == 1
