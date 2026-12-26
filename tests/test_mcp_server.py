@@ -91,7 +91,14 @@ def call(tool, level="none", /, **args):
     """Call a tool the way a client does (through the server at this level); returns its structured result."""
     result = asyncio.run(mcp_server.build_server(writes=level).call_tool(tool, args))
     assert result.is_error is False, result
-    return result.structured_content["result"]
+    return unwrapped(result.structured_content)
+
+
+def unwrapped(structured):
+    """A tool's dict as the client gets it: mcp 2.3 wraps it as {"result": {...}}, 2.4 sends it as it is."""
+    if set(structured) == {"result"} and isinstance(structured["result"], dict):
+        return structured["result"]
+    return structured
 
 
 def call_error(tool, level="none", /, **args):
