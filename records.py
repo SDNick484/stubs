@@ -189,7 +189,7 @@ def delete_show(con, show_id) -> None:
     base name inside IMAGE_DIR; one already gone is fine. Inside a caller's larger transaction the files go before
     that transaction commits."""
     with transaction(con):
-        files = [r["file"] for r in con.execute("SELECT file FROM image WHERE show_id = ?", (show_id,))]
+        files = [f for r in con.execute("SELECT file, small FROM image WHERE show_id = ?", (show_id,)) for f in r if f]
         acts = [r["artist_id"] for r in con.execute("SELECT artist_id FROM lineup WHERE show_id = ?", (show_id,))]
         if con.execute("DELETE FROM show WHERE id = ?", (show_id,)).rowcount == 0:
             raise ApiError(404, "Show not found.")

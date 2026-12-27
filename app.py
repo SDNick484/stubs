@@ -695,16 +695,19 @@ from flask import send_from_directory  # noqa: E402
 @app.post("/admin/api/shows/<int:show_id>/images")
 @editor_required
 def upload_image(show_id):
-    """multipart: file, kind (poster|photo|stub), caption (optional), source_url (optional)."""
-    if request.content_length and request.content_length > images.MAX_IMAGE_BYTES + 64 * 1024:
+    """multipart: file, kind (poster|photo|stub), caption (optional), source_url (optional), small (optional, a
+    poster's small version)."""
+    if request.content_length and request.content_length > images.MAX_IMAGE_BYTES + images.MAX_SMALL_BYTES + 64 * 1024:
         raise ApiError(413, "That file is over 8 MB.")
     upload = request.files.get("file")
     if upload is None:
         raise ApiError(400, "Choose an image file.")
     data = upload.stream.read(images.MAX_IMAGE_BYTES + 1)
+    small = request.files.get("small")
     con = db()
     iid = images.save_image(con, show_id, request.form.get("kind", ""), data, caption=request.form.get("caption"),
-                            source_url=request.form.get("source_url"))
+                            source_url=request.form.get("source_url"),
+                            small=small.stream.read(images.MAX_SMALL_BYTES + 1) if small else None)
     return jsonify(images.get_image(con, iid)), 201
 
 
@@ -1185,6 +1188,20 @@ def watch_sighting_dismiss(sighting_id):
 def watch_run():
     """One check (watch.run) -> {"checked", "new", "notified"}; 409 while another is going."""
     return jsonify(watch.run(db(), _t47_now()))
+
+
+# ==== Post-v1 #56: small poster images
+@app.put("/admin/api/images/<int:image_id>/small")
+@editor_required
+def put_small_image(image_id):
+    """multipart: small (the JPEG), of (the file name of the original it was made from)."""
+    if request.content_length and request.content_length > images.MAX_SMALL_BYTES + 64 * 1024:
+        raise ApiError(413, "That small version is over 512 KB.")
+    upload = request.files.get("small")
+    if upload is None:
+        raise ApiError(400, "Choose an image file.")
+    images.set_small(db(), image_id, upload.stream.read(images.MAX_SMALL_BYTES + 1), request.form.get("of", ""))
+    return jsonify(ok=True)
 
 
 init_db()

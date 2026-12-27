@@ -6,7 +6,7 @@ what proves it; imported from a CSV, edited by hand, browsed on a map with a yea
 delivered as one PR; the plan's task block is the contract for names, signatures and messages; where it and the spec
 disagree, the spec wins and the PR says so).
 
-**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47.
+**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47, #56.
 
 ## Commands
 
@@ -79,9 +79,10 @@ app.py            Flask object, access (access_identity, lan_host, cross_site, i
                   /manifest.json, /robots.txt, /healthz, /api/session, /admin/api/session. Section markers
                   `# ==== Task N: <name>` for each later task.
 settings.py       environment config, read once at import after /etc/conf.d/stubs and ./.env (keys not already set)
-db.py             SCHEMA (v5, spec section 5), SCHEMA_VERSION, connect(), transaction(), migrate() (MIGRATIONS: _to_v1,
+db.py             SCHEMA (v6, spec section 5), SCHEMA_VERSION, connect(), transaction(), migrate() (MIGRATIONS: _to_v1,
                   _to_v2 moves v1's per-show setlist_link onto lineup entries, _to_v3 adds _V3_SCHEMA's stored-setlist
-                  tables, _to_v4 adds artist.mbid / mb_disambiguation, _to_v5 adds _V5_SCHEMA's concert watch tables),
+                  tables, _to_v4 adds artist.mbid / mb_disambiguation, _to_v5 adds _V5_SCHEMA's concert watch tables,
+                  _to_v6 adds image.small / small_w / small_h),
                   db() (per request, in g), close_db(), init_db()
 common.py         ApiError, json_body, text, norm, venue_norm, parse_date, period_end, today
 csvimport.py      parse_csv(bytes) -> Proposals (UTF-8/BOM or cp1252, any CRLF), split_billing, parse_city, US_STATES,
@@ -111,7 +112,10 @@ setlistfm.py      setlist.fm client (Task 18, per act since #40): search(artist,
                   [?lineup_id=], PUT/DELETE /admin/api/shows/<id>/lineup/<lineup_id>/setlistfm
 images.py         posters, photos, stubs (spec 7.9): MAX_IMAGE_BYTES, sniff_image, save_image, list_images, update_image,
                   delete_image, visible_file (who may see a file), list_posters (the posters page: GET /api/posters and
-                  /admin/api/posters); routes in app.py under Task 17
+                  /admin/api/posters); routes in app.py under Task 17. Small poster versions (post-v1 #56): SMALL_WIDTH,
+                  MAX_SMALL_HEIGHT, MAX_SMALL_BYTES, jpeg_size, check_small, set_small (PUT
+                  /admin/api/images/<id>/small, under "Post-v1 #56"); save_image takes `small`. The server resizes
+                  nothing: the editor's browser makes them. list_posters gives each poster "small" or None
 merge.py          merge_artists, merge_venues (atomic; aliases and former names kept, shows' version bumped; an artist
                   merge folds songs by title/alias and moves a folded entry's stored setlist like its setlist_link),
                   search_artists, search_venues (GET /admin/api/artists|venues?q=, also Task 11's venue picker); an artist merge
@@ -189,7 +193,10 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
                   renderShowRow, parseHash, matchRoute, pickRoute; no DOM at import), api.js (get, send, ApiError),
                   registry.js (registerShowPanel, registerAdminCard, showPanels, adminCards), admin.js (#/admin)
   stats.js        #/stats: renderBars, cityHref, renderStats
-  posters.js      #/posters (header link Posters, order 62): the grid of show posters, renderPosters, showPosters
+  posters.js      #/posters (header link Posters, order 62): the grid of show posters, renderPosters, showPosters;
+                  cards use the small version (with width and height), and editors get "Make small versions" (#56)
+  smallimage.js   a poster's small version, made on a canvas (#56): smallSize, makeSmall (no CSP change:
+                  createImageBitmap); used on upload by images.js and by posters.js
   companions.js   the With show panel (order 40) and #/admin/people
   venueedit.js    #/admin/venue/<id>/edit and the "Edit venue" link on the venue page under /admin: renderNameRow,
                   renderVenueForm, changedFields
@@ -280,7 +287,9 @@ list and the init script's `export` line (`tests/test_installer_static.py` check
   position)` (cascades from `setlist`). Songs are never cascaded: writers that drop setlist entries call
   `records.drop_unused_songs`. Schema v4 (#45): `artist.mbid TEXT` (NULL allowed, unique where set via the
   partial index `artist_mbid`; lowercase UUID) and `artist.mb_disambiguation TEXT` (MusicBrainz's note, shown to editors
-  only). Schema v5 (#47, concert watch, editor-only): `watch(artist_id PRIMARY KEY, origin, anywhere, muted,
+  only). Schema v6 (#56): `image.small` (a file name in IMAGE_DIR, a poster's small version, NULL without one),
+  `image.small_w`, `image.small_h`; a small file is seen by whoever may see its original and is removed with it, so
+  anything that drops image rows must drop both files. Schema v5 (#47, concert watch, editor-only): `watch(artist_id PRIMARY KEY, origin, anywhere, muted,
   last_checked, created_at)` (origin history/manual/lastfm; never cascaded, merge_artists moves it: both watched keeps
   the kept row, `anywhere` either), `watch_area(id, name, lat, lon, radius_km, created_at)`, `sighting(id, artist_id,
   source, source_event_id, date, venue, city, region, country, lat, lon, url, on_sale, note, status, first_seen,
