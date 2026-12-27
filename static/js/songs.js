@@ -77,19 +77,24 @@ export function renderNeverHeard(rows, editor = false) {
 export const renderArtistSongs = (rows, { editor = false, all = false } = {}) =>
   `${renderHeard(rows, all)}${renderNeverHeard(rows, editor)}<p class="song-msg small muted" data-slot="msg" hidden></p>`;
 
-// The artist page (Task 8's showArtist draws it) plus the songs sections, placed under its summary.
+// The artist page (Task 8's showArtist draws it) plus the songs sections, placed under its summary. The songs are
+// fetched beside the artist and the page stays hidden until both are drawn: added later, they would push the shows down.
 export async function showArtistWithSongs(showArtist, ctx) {
-  await showArtist(ctx);
-  if (!ctx.alive()) return;
   const id = encodeURIComponent(ctx.params.id);
-  const editor = Boolean(ctx.session?.editor) && location.pathname.startsWith("/admin");
-  let rows;
+  const songs = get(`${apiBase()}/artists/${id}/songs`).catch(() => null);
+  ctx.view.hidden = true;
   try {
-    rows = await get(`${apiBase()}/artists/${id}/songs`);
-  } catch {
-    return;
+    await showArtist(ctx);
+    if (!ctx.alive()) return;
+    const rows = await songs;
+    if (ctx.alive() && rows) addSongs(ctx, id, rows);
+  } finally {
+    ctx.view.hidden = false;
   }
-  if (!ctx.alive()) return;
+}
+
+function addSongs(ctx, id, rows) {
+  const editor = Boolean(ctx.session?.editor) && location.pathname.startsWith("/admin");
   const section = document.createElement("section");
   section.className = "artist-songs";
   const anchor = ctx.view.querySelector(".role-counts") ?? ctx.view.querySelector(".summary");

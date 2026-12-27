@@ -221,7 +221,8 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
                   renderSetlistsPanel
   songs.js        #/song/<id> and, around the artist page (main.js wraps Task 8's showArtist), "Songs heard" and "Never
                   heard" (#44); editors paste the catalog, merge a song ("Merge 'X' into 'Y'? 3 plays move.").
-                  heardLabel, renderHeard, renderNeverHeard, renderMergeConfirm, renderPlay, renderSong, showSong
+                  The page stays hidden until artist and songs are both
+                  drawn (#57). heardLabel, renderHeard, renderNeverHeard, renderMergeConfirm, renderPlay, renderSong, showSong
   images.js       the Pictures show panel (order 10): groupImages, renderPictures, renderPicturesPanel, MAX_IMAGE_BYTES,
                   uploadProblem (a file over the limit is refused before upload; tests/test_images.py keeps it equal)
   musicbrainz.js  the artist page's MusicBrainz link and editor Link / Change / Unlink, #/admin/artists (Suggest, Suggest for
@@ -231,7 +232,8 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
   confirm.js      #/admin/confirm and the To confirm admin card (order 20): renderConfirmItem, renderConfirmPage,
                   renderConfirmCard
   didyougo.js     the "Did you go?" (order 10) and "Coming up" (order 15) admin cards: renderDue, renderUpcoming
-  show.js         #/show/<id>: renderLineup, renderSources, renderShow, drawPanels (each panel isolated), renderShowPage
+  show.js         #/show/<id>: renderLineup, renderSources, renderShow, drawPanels (each panel isolated), renderShowPage (Previous / Next hidden until the
+                  panels are drawn, at most 3 s, #57)
   pages.js        #/artist/:id, #/venue/:id, #/year/:yyyy, #/city/:country/:region/:city: renderArtistSummary,
                   renderVenueSummary
   home.js         #/: map, year strip, show list; renderYearStrip, renderUnmapped, renderPopup
