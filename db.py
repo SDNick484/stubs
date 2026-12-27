@@ -1,4 +1,4 @@
-"""The SQLite schema (spec section 5, schema v5), connections, transactions and migrate(), plus the per-request
+"""The SQLite schema (spec section 5, schema v6), connections, transactions and migrate(), plus the per-request
 connection db() and init_db().
 
 Connections run in autocommit mode (isolation_level=None): a single statement commits on its own, and anything that
@@ -17,7 +17,7 @@ import settings
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = "5"
+SCHEMA_VERSION = "6"
 
 # Schema v3's tables (stored setlists), all new: what _to_v3 creates in an older database. SCHEMA ends with them, so a
 # new database gets them from _to_v1. If a later version changes one of these tables, SCHEMA gets its own copy and
@@ -102,7 +102,7 @@ CREATE INDEX IF NOT EXISTS sighting_artist ON sighting(artist_id);
 CREATE INDEX IF NOT EXISTS sighting_date ON sighting(date)
 """
 
-# The current schema (v5), which a new database gets in one step (_to_v1); _to_v2 to _to_v5 then find nothing to do.
+# The current schema (v6), which a new database gets in one step (_to_v1); _to_v2 to _to_v6 then find nothing to do.
 # Statements are separated by ";" and contain none themselves (no triggers): see _statements().
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -199,7 +199,10 @@ CREATE TABLE IF NOT EXISTS image (
   caption TEXT,
   source_url TEXT,
   position INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  small TEXT,
+  small_w INTEGER,
+  small_h INTEGER);
 CREATE INDEX IF NOT EXISTS image_show ON image(show_id);
 CREATE TABLE IF NOT EXISTS setlist_link (
   lineup_id INTEGER PRIMARY KEY REFERENCES lineup(id) ON DELETE CASCADE,
@@ -341,7 +344,17 @@ def _to_v5(con):
         con.execute(stmt)
 
 
-MIGRATIONS = {1: _to_v1, 2: _to_v2, 3: _to_v3, 4: _to_v4, 5: _to_v5}  # version -> the step that brings version-1 up to it
+def _to_v6(con):
+    """Small poster images (post-v1 #56): image.small (a file name in IMAGE_DIR) with small_w and small_h, its size in
+    pixels. Existing rows keep everything and get NULLs: they show their original until a small one is made. A new
+    database already has the columns from SCHEMA, so a column that is there is skipped."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(image)")}
+    for col, kind in (("small", "TEXT"), ("small_w", "INTEGER"), ("small_h", "INTEGER")):
+        if col not in have:
+            con.execute(f"ALTER TABLE image ADD COLUMN {col} {kind}")
+
+
+MIGRATIONS = {1: _to_v1, 2: _to_v2, 3: _to_v3, 4: _to_v4, 5: _to_v5, 6: _to_v6}  # version -> the step that brings version-1 up to it
 
 
 def migrate(con) -> None:

@@ -4,6 +4,7 @@
 // touch no DOM, so Node can test them (tests/images.test.mjs).
 import { esc } from "./core.js";
 import { get, send } from "./api.js";
+import { makeSmall } from "./smallimage.js";
 
 // [{id, kind, url, caption}] -> { poster, photos, stubs }, each in the order given.
 export function groupImages(list) {
@@ -173,7 +174,12 @@ export async function renderPicturesPanel(el, show) {
         say(null);
         button.disabled = true;
         button.textContent = "Uploading…";
-        await send("POST", `/admin/api/shows/${show.id}/images`, new FormData(form));
+        const body = new FormData(form);
+        if (form.elements.kind.value === "poster") {
+          const small = await makeSmall(form.elements.file.files[0]);
+          if (small) body.set("small", small, "small.jpg");
+        }
+        await send("POST", `/admin/api/shows/${show.id}/images`, body);
       } else if (form.dataset.act === "caption-save") {
         await send("PATCH", `/admin/api/images/${form.dataset.id}`, { caption: form.elements.caption.value });
       } else {

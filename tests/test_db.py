@@ -25,8 +25,8 @@ def tables(con):
 def test_migrate_creates_every_table(con):
     names = tables(con)
     assert TABLES <= names
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
-    assert db.SCHEMA_VERSION == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
+    assert db.SCHEMA_VERSION == "6"
 
 
 def test_migrate_is_idempotent(con):
@@ -35,7 +35,7 @@ def test_migrate_is_idempotent(con):
     db.migrate(con)
     assert tables(con) == before
     assert con.execute("SELECT COUNT(*) FROM meta").fetchone()[0] == 1
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
 
 
 def test_migrate_keeps_data(con):
@@ -276,7 +276,7 @@ def test_v2_moves_each_link_onto_the_headlining_entry(v1, caplog):
     con, s = v1
     with caplog.at_level(logging.WARNING, logger="db"):
         db.migrate(con)
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     assert links(con) == {
         entry_id(con, s.headliner, "The Paper Lanterns"): "aaa111",  # headliner, lowest position
         entry_id(con, s.coheadliners, "Velvet Arcade"): "bbb222",   # no headliner: the first coheadliner
@@ -385,7 +385,7 @@ def test_v3_keeps_every_v2_row(v2):
     con, show = v2
     before = everything(con)
     db.migrate(con)
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     assert everything(con) == before
     assert links(con) == {entry_id(con, show, "Marigold Static"): "abc123"}  # the per-act link is untouched
     for table in V3_TABLES:
@@ -417,7 +417,7 @@ def test_v3_migrating_twice_changes_nothing(v2):
 def test_v1_still_reaches_v5(v1):
     con, s = v1
     db.migrate(con)
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     assert TABLES <= tables(con)
     assert {"mbid", "mb_disambiguation"} <= columns(con, "artist")
     assert len(links(con)) == 3
@@ -519,7 +519,7 @@ def artist_rows(con):
 def test_v4_keeps_every_v3_row_and_adds_null_columns(v3):
     before = everything(v3, skip=())
     db.migrate(v3)
-    assert v3.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert v3.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     assert everything(v3, skip=()) == before
     assert artist_rows(v3) == before["artist"]
     assert v3.execute("SELECT COUNT(*) FROM artist WHERE mbid IS NULL AND mb_disambiguation IS NULL").fetchone()[0] == 2
@@ -560,7 +560,7 @@ def test_v2_still_reaches_v5(tmp_path):
     con = v2_database(tmp_path / "v2.db")
     mk_artist(con, "Cold Harbor")
     db.migrate(con)
-    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     assert {"mbid", "mb_disambiguation"} <= columns(con, "artist")
     assert con.execute("SELECT name FROM artist").fetchone()[0] == "Cold Harbor"
 
@@ -611,7 +611,7 @@ def every_row(con):
 def test_v5_keeps_every_v4_row_and_adds_empty_tables(v4):
     before = every_row(v4)
     db.migrate(v4)
-    assert v4.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+    assert v4.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
     after = every_row(v4)
     assert {t: rows for t, rows in after.items() if t not in V5_TABLES} == before
     assert all(after[t] == [] for t in V5_TABLES)
@@ -644,7 +644,7 @@ def test_v1_and_v3_still_reach_v5(v1, tmp_path):
     mk_artist(old, "Marigold Static")
     db.migrate(old)
     for c in (con, old):
-        assert c.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "5"
+        assert c.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "6"
         assert TABLES <= tables(c)
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
     assert old.execute("SELECT name FROM artist").fetchone()[0] == "Marigold Static"
