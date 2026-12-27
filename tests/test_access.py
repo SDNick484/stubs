@@ -1,5 +1,6 @@
 """Who is an editor (Cloudflare Access JWT, LAN, write key, read key), the public_read gate, the cross-site refusal
 and the headers every response carries."""
+import re
 import time
 import types
 
@@ -182,7 +183,10 @@ def test_headers_on_every_response(client):
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     for path in ("/", "/manifest.json", "/static/style.css", "/nope", "/api/session", "/admin/api/session"):
         r = client.get(path)
-        assert r.headers["Content-Security-Policy"] == CSP, path
+        csp = r.headers["Content-Security-Policy"]
+        if path == "/":  # the shell alone allows its import map, by a nonce (tests/test_assets.py)
+            csp = re.sub(r" 'nonce-[\w-]+'", "", csp)
+        assert csp == CSP, path
         assert r.headers["X-Robots-Tag"] == "noindex, nofollow", path
     assert client.get("/api/session").headers["Cache-Control"] == "no-store"
     assert client.get("/admin/api/session").headers["Cache-Control"] == "no-store"

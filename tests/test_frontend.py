@@ -62,7 +62,9 @@ def test_shell_and_modules_are_served_with_the_csp(client):
         r = client.get(path)
         assert r.status_code == 200, path
         csp = r.headers["Content-Security-Policy"]
-        assert "script-src 'self'" in csp and "style-src 'self'" in csp and "unsafe" not in csp, path
+        # Only the shell has a nonce, for its import map (post-v1 #57).
+        script_src = r"script-src 'self' 'nonce-[\w-]+';" if path == "/" else r"script-src 'self';"
+        assert re.search(script_src, csp) and "style-src 'self';" in csp and "unsafe" not in csp, path
         assert r.headers["X-Robots-Tag"] == "noindex, nofollow", path
         if path.endswith(".js"):
             assert r.mimetype in ("text/javascript", "application/javascript"), path
