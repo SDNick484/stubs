@@ -11,6 +11,7 @@ import hmac
 import html
 import json
 import os
+import secrets
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -127,17 +128,19 @@ def public_read(fn):
 
 
 # ---------------------------------------------------------------- every response
-def csp():
-    """The Content-Security-Policy, with TILE_URL's scheme and host allowed as images ({s} subdomains as *)."""
+def csp(nonce=None):
+    """The Content-Security-Policy, with TILE_URL's scheme and host allowed as images ({s} subdomains as *). `nonce` is
+    given only for the shell, whose one inline script is the import map (post-v1 #57)."""
     tiles = urlsplit(settings.TILE_URL.replace("{s}", "*"))
     tile_src = f" {tiles.scheme}://{tiles.netloc}" if tiles.scheme in ("http", "https") and tiles.netloc else ""
-    return (f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:{tile_src}; "
+    script_src = f"'self' 'nonce-{nonce}'" if nonce else "'self'"
+    return (f"default-src 'self'; script-src {script_src}; style-src 'self'; img-src 'self' data:{tile_src}; "
             "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 
 
 @app.after_request
 def security_headers(resp):
-    resp.headers["Content-Security-Policy"] = csp()
+    resp.headers["Content-Security-Policy"] = csp(g.get("csp_nonce"))
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -158,10 +161,14 @@ def http_error(e):
 
 # ---------------------------------------------------------------- the shell
 def _shell():
-    """static/index.html with APP_NAME (escaped) as its title. Everything after this is hash-routed by main.js."""
+    """static/index.html with APP_NAME (escaped) as its title and its assets versioned (post-v1 #57). Everything after
+    this is hash-routed by main.js. Never reused without asking: the hashes in it change with a deploy."""
     with open(settings.APP_DIR / "static" / "index.html", encoding="utf-8") as f:
         page = f.read().replace("__APP_NAME__", html.escape(settings.APP_NAME, quote=True))
-    return app.response_class(page, mimetype="text/html")
+    g.csp_nonce = secrets.token_urlsafe(18)
+    resp = app.response_class(assets.shell(page, assets.versions(app.static_folder), g.csp_nonce), mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/")
@@ -1202,6 +1209,23 @@ def put_small_image(image_id):
         raise ApiError(400, "Choose an image file.")
     images.set_small(db(), image_id, upload.stream.read(images.MAX_SMALL_BYTES + 1), request.form.get("of", ""))
     return jsonify(ok=True)
+
+
+# ==== Post-v1 #57: versioned static files
+import assets  # noqa: E402
+
+YEAR = 365 * 24 * 60 * 60
+
+
+@app.after_request
+def static_caching(resp):
+    """/static/<file>?v=<its current hash> may be kept for a year; every other static request (no ?v=, a stale one, a
+    file that isn't versioned such as static/vendor/) is revalidated, so it can never mix old with new."""
+    if request.endpoint == "static" and resp.status_code in (200, 206, 304):
+        v = request.args.get("v")
+        current = v and v == assets.versions(app.static_folder).get(request.view_args["filename"])
+        resp.headers["Cache-Control"] = f"public, max-age={YEAR}, immutable" if current else "no-cache"
+    return resp
 
 
 init_db()

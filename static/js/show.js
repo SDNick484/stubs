@@ -4,6 +4,8 @@ import { esc, fmtDate, placeLabel } from "./core.js";
 import { showPanels } from "./registry.js";
 import { cityHref } from "./stats.js";
 
+const STEP_WAIT_MS = 3000;
+
 const GROUPS = [
   ["headliner", "Headliner"],
   ["coheadliner", "Co-headliners"],
@@ -126,5 +128,16 @@ export async function renderShowPage(ctx) {
   if (!ctx.alive()) return;
   show.editor = editor;
   ctx.view.innerHTML = renderShow(show, editor);
-  await drawPanels(ctx.view.querySelector(".show-panels"), show, ctx);
+  // Previous / Next sits under the panels: keep it out of sight while they fill in, but not for ever (setlist.fm can
+  // be slow).
+  const step = ctx.view.querySelector(".show-step");
+  step.classList.add("is-waiting");
+  const reveal = () => step.classList.remove("is-waiting");
+  const late = setTimeout(reveal, STEP_WAIT_MS);
+  try {
+    await drawPanels(ctx.view.querySelector(".show-panels"), show, ctx);
+  } finally {
+    clearTimeout(late);
+    reveal();
+  }
 }

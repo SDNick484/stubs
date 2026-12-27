@@ -6,7 +6,7 @@ what proves it; imported from a CSV, edited by hand, browsed on a map with a yea
 delivered as one PR; the plan's task block is the contract for names, signatures and messages; where it and the spec
 disagree, the spec wins and the PR says so).
 
-**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47, #56.
+**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47, #56, #57.
 
 ## Commands
 
@@ -57,9 +57,16 @@ The MCP job runs `tests/test_mcp_*.py` with `requirements-mcp.txt` and httpx and
 - Every response: `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Content-Type-Options: nosniff`, and CSP `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'
   data: https://<TILE_URL host>; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
+  The shell (`/`, `/admin`) alone has `script-src 'self' 'nonce-<fresh per response>'`, for the one inline script there
+  is: the import map the server writes into it (post-v1 #57).
   `Cache-Control: no-store` on `/api/` and `/admin/api/`.
+- Caching (post-v1 #57): the shell is `no-cache` and addresses every `static/js/*.js` and `style.css` as
+  `?v=<content hash>` (`assets.py`); `/static/<file>?v=<current hash>` is `public, max-age=31536000, immutable`, every
+  other `/static/` request (no `?v=`, a stale one, `static/vendor/`) is `no-cache`. Modules keep importing each other
+  as `"./name.js"`: never write a `?v=` in one.
 - Escaping: every `${...}` that builds markup is exactly one call to `esc`, `fmtDate` or a `render*` function;
-  `innerHTML` is only assigned a template literal, `""` or a `render*` call; no inline `<script>`/`<style>`,
+  `innerHTML` is only assigned a template literal, `""` or a `render*` call; no inline `<script>`/`<style>` (the
+  nonce'd import map the server writes into the shell is the only inline script),
   `style="..."`, `on*=`, `.onclick =`, `confirm(` or `alert(` in `static/js/`. `tests/test_frontend.py` scans for all
   of it (it doesn't parse regex literals: keep quotes and backticks out of them, as `\x22`, `\x27`, `\x60`).
 - Errors are JSON `{"error": str}` via `common.ApiError(status, message, **extra)` (extra keys join the body: the MusicBrainz 409 adds `artist_id`). Bodies via `json_body()`; strings via
@@ -78,6 +85,10 @@ app.py            Flask object, access (access_identity, lan_host, cross_site, i
                   public_read), the security-header hook, error handlers, every route. Task 1's routes: /, /admin,
                   /manifest.json, /robots.txt, /healthz, /api/session, /admin/api/session. Section markers
                   `# ==== Task N: <name>` for each later task.
+assets.py         versioned static files (post-v1 #57): versions(static_dir) (content hashes of js/*.js, found by
+                  listing the directory, and style.css; re-read only when a file's mtime or size changes), shell(page,
+                  versions, nonce) (import map, modulepreload links, versioned main.js and stylesheet); app.py's _shell
+                  and static_caching (under "Post-v1 #57") use them
 settings.py       environment config, read once at import after /etc/conf.d/stubs and ./.env (keys not already set)
 db.py             SCHEMA (v6, spec section 5), SCHEMA_VERSION, connect(), transaction(), migrate() (MIGRATIONS: _to_v1,
                   _to_v2 moves v1's per-show setlist_link onto lineup entries, _to_v3 adds _V3_SCHEMA's stored-setlist
@@ -210,7 +221,8 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
                   renderSetlistsPanel
   songs.js        #/song/<id> and, around the artist page (main.js wraps Task 8's showArtist), "Songs heard" and "Never
                   heard" (#44); editors paste the catalog, merge a song ("Merge 'X' into 'Y'? 3 plays move.").
-                  heardLabel, renderHeard, renderNeverHeard, renderMergeConfirm, renderPlay, renderSong, showSong
+                  The page stays hidden until artist and songs are both
+                  drawn (#57). heardLabel, renderHeard, renderNeverHeard, renderMergeConfirm, renderPlay, renderSong, showSong
   images.js       the Pictures show panel (order 10): groupImages, renderPictures, renderPicturesPanel, MAX_IMAGE_BYTES,
                   uploadProblem (a file over the limit is refused before upload; tests/test_images.py keeps it equal)
   musicbrainz.js  the artist page's MusicBrainz link and editor Link / Change / Unlink, #/admin/artists (Suggest, Suggest for
@@ -220,7 +232,8 @@ static/js/        hash-routed ES modules, no build step: main.js (router, header
   confirm.js      #/admin/confirm and the To confirm admin card (order 20): renderConfirmItem, renderConfirmPage,
                   renderConfirmCard
   didyougo.js     the "Did you go?" (order 10) and "Coming up" (order 15) admin cards: renderDue, renderUpcoming
-  show.js         #/show/<id>: renderLineup, renderSources, renderShow, drawPanels (each panel isolated), renderShowPage
+  show.js         #/show/<id>: renderLineup, renderSources, renderShow, drawPanels (each panel isolated), renderShowPage (Previous / Next hidden until the
+                  panels are drawn, at most 3 s, #57)
   pages.js        #/artist/:id, #/venue/:id, #/year/:yyyy, #/city/:country/:region/:city: renderArtistSummary,
                   renderVenueSummary
   home.js         #/: map, year strip, show list; renderYearStrip, renderUnmapped, renderPopup
