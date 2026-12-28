@@ -229,8 +229,9 @@ def test_mcp_uninstall():
 
 def test_requirements_mcp_pins():
     text = _read("requirements-mcp.txt")
-    for pin in ("mcp>=2.3,<3", "uvicorn>=0.31", "pyjwt[crypto]>=2.10"):
-        assert pin in text
+    # The shape of each bound, not its number: Dependabot raises the floors, and mcp stays below the next major.
+    for pin in (r"mcp>=2\.\d+(\.\d+)*,<3", r"uvicorn>=\d+(\.\d+)*", r"pyjwt\[crypto\]>=2\.\d+(\.\d+)*"):
+        assert re.search(rf"^{pin}$", text, re.M), pin
     assert not re.search(r"^\s*flask", text, re.I | re.M)  # the app's own dependencies stay apk-only
 
 
