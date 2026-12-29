@@ -76,6 +76,10 @@ The installer sets up the `stubs-mcp` user (its own group, no home, no shell), a
 It starts `stubs-mcp`, adds it to the runlevel and adds `Stubs MCP|http://127.0.0.1:8774/healthz|stubs-mcp` to
 `HEALTH_CHECKS` only once it is configured and answering.
 
+On a host where ha-deploy deploys Stubs (README, "Continuous deployment"), `stubs-mcp` is still the installer's: it runs
+`mcp_http.py` from `/opt/stubs/current`, and OpenRC restarts it with the app on every deploy. Re-run the installer when
+`requirements-mcp.txt` changes, and run `rc-service stubs-mcp restart` after a deploy that was rolled back.
+
 ### 3.1 Settings (`/etc/conf.d/stubs`)
 
 The installer adds any missing key and never overwrites one you edited. The file is `chmod 600 root:root`; the init

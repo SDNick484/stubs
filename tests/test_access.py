@@ -175,7 +175,7 @@ def test_team_domain_tolerates_a_pasted_url():
 # ---------------------------------------------------------------- headers and errors
 def test_headers_on_every_response(client):
     r = client.get("/healthz")
-    assert r.get_json() == {"ok": True}
+    assert r.get_json() == {"ok": True, "status": "ok"}
     assert r.headers["X-Robots-Tag"] == "noindex, nofollow"
     assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "img-src 'self' data: https://tile.openstreetmap.org" in r.headers["Content-Security-Policy"]

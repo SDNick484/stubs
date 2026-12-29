@@ -3,7 +3,7 @@ in sibling modules that take a sqlite3.Connection and never import this one.
 
 Public:   /, /api/...            read-only, when PUBLIC_VIEW=1 (403 {"error": "Sign in to view"} otherwise)
 Editors:  /admin, /admin/api/... the same shell, plus every write; put /admin behind Cloudflare Access
-Health:   /healthz               {"ok": true}
+Health:   /healthz               {"ok": true, "status": "ok", "commit": "<full SHA>"}; commit only when COMMIT names one
 
 Each later task adds its imports and routes under its own `# ==== Task N` marker below, so parallel changes touch
 different parts of this file."""
@@ -11,6 +11,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 from functools import wraps
 from urllib.parse import urlsplit
@@ -198,10 +199,26 @@ def robots():
     return app.send_static_file("robots.txt")
 
 
+def deployed_commit():
+    """The full commit SHA on line 1 of the COMMIT file beside this code, or None when there is no such file or the line
+    is not 40 lowercase hex digits. installer/build.sh writes COMMIT for a plain install, and ha-deploy writes it into
+    every release. Read on every request: ha-deploy compares it with the commit it just deployed."""
+    try:
+        with open(settings.APP_DIR / "COMMIT", "rb") as f:
+            line = f.readline(64)
+    except OSError:
+        return None
+    sha = line.removesuffix(b"\n").decode("ascii", "replace")
+    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
 @app.get("/healthz")
 def healthz():
+    """Answers without a login, so it says nothing but this. There is no 503: a failing database is a 500, which
+    ha-deploy counts as no answer and rolls back."""
     db().execute("SELECT 1")
-    return jsonify(ok=True)
+    commit = deployed_commit()
+    return jsonify(ok=True, status="ok", **({"commit": commit} if commit else {}))
 
 
 def _session():

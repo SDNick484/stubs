@@ -37,6 +37,52 @@ Upgrades keep `/var/lib/stubs` (database and images) and `/etc/conf.d/stubs`, an
 missing. A nightly backup goes to `/var/backups/stubs` (14 days). `sh setup-stubs.sh --uninstall` removes the app and
 service and keeps the data, config and backups.
 
+`http://127.0.0.1:8773/healthz` answers `{"ok": true, "status": "ok", "commit": "<full SHA>"}` without a login. `commit`
+is the first line of the `COMMIT` file beside the running code, and is left out when there is none: the installer has
+one only when it was built from a git checkout with no uncommitted or untracked files.
+
+## Continuous deployment
+
+The installer is how Stubs gets onto a host. After that, [ha-deploy](https://github.com/SDNick484/ha-deploy)'s release
+mode can deploy every green merge to `main`. It reads `deploy/app.toml`, builds the commit without root with
+`deploy/build.sh`, installs `deploy/stubs.initd`, and starts the app from `/opt/stubs/current`, a link to
+`/opt/stubs/releases/<sha>`. Before each deploy it snapshots `/var/lib/stubs` (database and images), and when `/healthz`
+does not report the new commit it puts the previous release and the snapshot back.
+
+- `/etc/conf.d/stubs` is still where the settings are, and nothing in a release changes it.
+- Once `/opt/stubs/current` exists, the installer no longer upgrades the app. A re-run adds missing settings, updates the
+  two cron jobs (`stubs-backup` and `stubs-watch`, which need root), and sets up `stubs-mcp`; it leaves `/opt/stubs`, the
+  `stubs` init script, and the running app alone. Re-run it when a change touches `ops/`, `installer/`, or
+  `requirements-mcp.txt`.
+- `stubs-mcp` stays the installer's. It runs from the current release and restarts with the app on every deploy, but a
+  deploy never updates its venv. After a deploy that was rolled back it is stopped, or still runs the failed release:
+  run `rc-service stubs-mcp restart`.
+- `deploy/rehearse.sh` runs all of this with the real deployer in an Alpine container (the CI job `release`).
+
+To adopt an installed Stubs, on a host where ha-deploy is set up:
+
+1. Merge, and wait for CI on `main`.
+2. As `deploy`, clone the repo: `su -s /bin/sh deploy -c 'git clone https://github.com/<owner>/stubs /srv/apps/stubs'`.
+3. Upgrade once more with the installer, built from a clean checkout of that `main` (`sh installer/build.sh`, then
+   `sh setup-stubs.sh` on the host as root). `/healthz` then reports the commit, and `stubs-mcp` gets the init script
+   that follows `/opt/stubs/current`.
+4. As root, add this line to `/etc/ha-deploy/projects.conf` (`vim /etc/ha-deploy/projects.conf`). `<port>` is this host's
+   own, `PORT` in `/etc/conf.d/stubs`:
+
+   ```
+   stubs name="Stubs" mode=release repo=<owner>/stubs src=/srv/apps/stubs dest=/opt/stubs service=stubs user=stubs health=http://127.0.0.1:<port>/healthz checks="release"
+   ```
+5. Check the manifest against it, then reload:
+   `su -s /bin/sh deploy -c 'ha-deploy manifest-check /srv/apps/stubs/deploy/app.toml --project stubs'`, and
+   `rc-service ha-deploy reload`.
+6. `su -s /bin/sh deploy -c 'ha-deploy adopt stubs'`, watching each step. It adopts the commit `/healthz` reports. If that
+   is none, add `--sha <commit>`: a commit on `main` that has `deploy/app.toml`, because an older one cannot be built.
+7. Confirm that `/healthz` shows the commit, that `rc-update show default` lists `stubs`, and, if you use it, that
+   `rc-service stubs-mcp status` says started.
+8. Later, remove what the installer left beside `releases/` and `current`:
+   `find /opt/stubs -mindepth 1 -maxdepth 1 ! -name releases ! -name current -exec rm -rf {} +`. If you skipped step 3,
+   run the new installer first: until then `stubs-mcp` still runs from those files.
+
 ## Settings
 
 Every setting, with its default, is in `.env.example` (and in `/etc/conf.d/stubs` on the host): `PORT`, `DATA_DIR`,

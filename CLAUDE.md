@@ -6,7 +6,7 @@ what proves it; imported from a CSV, edited by hand, browsed on a map with a yea
 delivered as one PR; the plan's task block is the contract for names, signatures and messages; where it and the spec
 disagree, the spec wins and the PR says so).
 
-**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47, #56, #57.
+**Status:** Built: Task 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20. Post-v1: #43, #44, #45, #46, #47, #56, #57, #65.
 
 ## Commands
 
@@ -15,18 +15,21 @@ python -m pytest -q                                 # report the skip count and 
 node --test tests/*.test.mjs                        # DOM-free helpers in static/js/
 for f in static/js/*.js; do node --check "$f"; done
 ruff check
-shellcheck -s sh installer/setup-head.sh installer/build.sh ops/stubs-backup ops/stubs-watch
+shellcheck -s sh installer/setup-head.sh installer/build.sh ops/stubs-backup ops/stubs-watch deploy/build.sh deploy/rehearse.sh
 sh installer/build.sh && sh -n dist/setup-stubs.sh  # writes dist/setup-stubs.sh (git-ignored)
 python3 app.py                                      # dev server on 127.0.0.1:8773
 ```
 
 Run the whole gate before every commit. CI (`.github/workflows/ci.yml`) runs the same in the jobs Lint, UI smoke,
-Python 3.12–3.14 and Alpine. The UI smoke job runs `tests/test_*_ui.py` with Playwright and Chromium at 412 px and
+Python 3.12–3.14, Alpine and release. The UI smoke job runs `tests/test_*_ui.py` with Playwright and Chromium at 412 px and
 fails on any skip (`STUBS_UI_REQUIRED=1`); the other jobs leave those files out. Locally they run when Playwright and
 its Chromium are installed (`pip install playwright && python -m playwright install chromium`) and skip otherwise.
 The MCP job runs `tests/test_mcp_*.py` with `requirements-mcp.txt` and httpx and fails on any skip
 (`STUBS_MCP_REQUIRED=1`); the other jobs leave those files out. Locally they run once
 `pip install -r requirements-mcp.txt httpx` is done, and skip otherwise.
+A change to `deploy/`, `installer/`, `ops/`, an init script or `/healthz` also runs the release rehearsal (the CI job
+`release`). It tests `HEAD`, from a full plain clone (not a git worktree), and must end with `ALL OK`:
+`docker run --rm -v "$PWD:/src:ro" alpine:3.24 sh /src/deploy/rehearse.sh`.
 `tests/test_hygiene.py` walks `git ls-files`, so new files must be added to git before it sees them.
 
 ## Rules that must keep holding
@@ -251,9 +254,13 @@ static/vendor/    pinned third-party files (README.md lists them): leaflet/ 1.9.
 tests/            conftest.py + one test file per module; test_privacy.py (public walk), test_hygiene.py,
                   test_frontend.py (shell, CSP and escaping scans), test_installer_static.py, test_shell_ui.py
                   (Playwright), frontend.test.mjs (node --test); test_mcp_server.py (the tools, through the Flask test
-                  client) and test_mcp_http.py (stubs-mcp, Access, the mcp_remote.py sha256), the MCP job's
-installer/        setup-head.sh (the installer's text), build.sh (head + base64 tarball of every top-level *.py,
-                  README.md, .env.example, ops/ and static/ -> dist/setup-stubs.sh)
+                  client) and test_mcp_http.py (stubs-mcp, Access, the mcp_remote.py sha256), the MCP job's; test_release_static.py
+                  (deploy/, the installer's payload and COMMIT, /healthz)
+deploy/           ha-deploy's release mode (#65; "Deployment" below): app.toml (the manifest), build.sh (the one list of
+                  what the app needs to run: every top-level *.py, requirements-mcp.txt, static/), stubs.initd (the
+                  stubs init script), rehearse.sh (the CI job release); tests/test_release_static.py
+installer/        setup-head.sh (the installer's text), build.sh (head + base64 tarball of what deploy/build.sh ships,
+                  plus README.md, .env.example, ops/, deploy/stubs.initd and COMMIT -> dist/setup-stubs.sh)
 ops/              stubs-backup (nightly `sqlite3 .backup` + images tarball, 0600 in /var/backups/stubs, 14 days);
                   stubs-watch (#47, hourly: busybox wget POST 127.0.0.1:$PORT/admin/api/watch/run with STUBS_API_KEY
                   from /etc/conf.d/stubs; nothing without the key, or without TICKETMASTER_API_KEY and WATCH_NOTIFY_URL)
@@ -276,10 +283,11 @@ different hunks.
 | `tests/test_privacy.py` | A line in `PARAM_SAMPLES` only if a new public route uses a path parameter not already listed |
 | `CLAUDE.md` | Its module in **Layout** and its task number in the **Status** line (`Built: Task 1, …`) |
 
-`installer/build.sh` copies every top-level `*.py`, `static/` and `ops/`, so a new module needs no installer edit. The
+`deploy/build.sh`, which `installer/build.sh` runs too, copies every top-level `*.py` and `static/`, so a new module needs
+no edit there or in the installer; anything else the app reads at run time is added to `deploy/build.sh`. The
 UI smoke job runs `tests/test_*_ui.py` by glob, so a new UI test needs no CI edit. Every setting already exists
 (spec section 8): a task that needs a new one adds it to `settings.py`, `.env.example`, the installer's `add_setting`
-list and the init script's `export` line (`tests/test_installer_static.py` checks all four).
+list and the `export` line of `deploy/stubs.initd` (`tests/test_installer_static.py` checks all four).
 
 ## Conventions
 
@@ -342,6 +350,25 @@ list and the init script's `export` line (`tests/test_installer_static.py` check
   `/etc/conf.d/stubs` and are exported by its own init script, not gunicorn's; it starts, joins the runlevel and gets
   a `HEALTH_CHECKS` line only once configured and answering.
   Hourly `/etc/periodic/hourly/stubs-watch` (#47) goes through the app, never opening the database as root.
+
+## Deployment (ha-deploy, post-v1 #65)
+
+[ha-deploy](https://github.com/SDNick484/ha-deploy)'s release mode can deploy every green merge to `main`; its
+`docs/contract.md` is the format. Nothing host specific is in this repo. These change together:
+
+- `deploy/app.toml`: `apk_packages` is the installer's `apk add` list. No `migrate` (the app migrates at start), no
+  `snapshot_exclude` (images are uploads), no `[[cron]]` (both jobs need root, so the installer installs them), and only
+  the `stubs` service. A new file or directory that a release does not hold belongs in `ignore_paths`.
+- `deploy/build.sh` is the only list of files that ship. It never writes `COMMIT`: ha-deploy does, and
+  `installer/build.sh` does for a plain install (only from a clean checkout).
+- Whatever names the code's directory uses `/opt/stubs/current` when it exists, else `/opt/stubs`: `deploy/stubs.initd`
+  and the `stubs-mcp` init script in `installer/setup-head.sh`.
+- With `/opt/stubs/current` there (`RELEASE=1`), the installer never stops, replaces or starts the app: it adds settings,
+  the cron jobs and `stubs-mcp`.
+- `/healthz` is public: `ok`, `status` and `commit` (line 1 of `COMMIT`, read on every request, only a full SHA), and
+  nothing more. A failing database stays a 500: ha-deploy takes a 503 with the right commit as deployed.
+- `stubs-mcp` needs `stubs`, so OpenRC restarts it on a deploy. Its venv is only the installer's to update, and after a
+  rolled-back deploy it is stopped, or still on the failed release, until `rc-service stubs-mcp restart`.
 
 ## Departures from Matinee's conventions (spec section 12)
 
