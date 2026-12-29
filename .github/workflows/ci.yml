@@ -28,7 +28,7 @@ jobs:
           node-version: "22"
       - run: python -m pip install "ruff==0.16.9" "shellcheck-py==0.11.0.1"
       - run: ruff check
-      - run: shellcheck -s sh installer/setup-head.sh installer/build.sh ops/stubs-backup ops/stubs-watch
+      - run: shellcheck -s sh installer/setup-head.sh installer/build.sh ops/stubs-backup ops/stubs-watch deploy/build.sh deploy/rehearse.sh
       - name: node --check static/js/*.js
         run: for f in static/js/*.js; do node --check "$f"; done
       - name: node --test tests/*.test.mjs
@@ -116,3 +116,16 @@ jobs:
           set -o pipefail
           python -m pytest -q -rs tests/test_mcp_*.py | tee mcp.log
           if grep -Eq "[0-9]+ skipped" mcp.log; then echo "MCP tests skipped: see above"; exit 1; fi
+
+  release:
+    # ha-deploy's release mode, rehearsed with the real deployer in the deploy host's Alpine release: install, adopt,
+    # deploy, and rollback (deploy/rehearse.sh). The deployer only deploys commits whose checks passed, so this job is
+    # what keeps a broken build script, init script or installer off the host. The host's registry names this job in
+    # checks=, so it has no other `name`.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the deployer's git fetch refuses a shallow repository
+      - run: docker run --rm -v "$PWD:/src:ro" alpine:3.24 sh /src/deploy/rehearse.sh

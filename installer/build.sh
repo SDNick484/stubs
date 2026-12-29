@@ -1,26 +1,36 @@
 #!/bin/sh
 # Build dist/setup-stubs.sh: installer/setup-head.sh, a line __PAYLOAD_BELOW__, then the app as a base64 tarball.
 #   sh installer/build.sh
-# Every top-level *.py ships, found by glob, with README.md, .env.example, ops/ and static/: a new module needs no
-# edit here. Tests, data/ and dist/ never ship.
+# What the app needs to run is deploy/build.sh's list, the same one a release is built from: a new module needs no edit
+# here. This adds only what the installer itself uses (the init script and the cron jobs in ops/), README.md and
+# .env.example to read, and COMMIT. Tests, data/ and dist/ never ship.
 set -eu
 cd "$(dirname "$0")/.."
 STAGE=$(mktemp -d /tmp/stubs-stage.XXXXXX 2>/dev/null || mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p dist "$STAGE/stubs"
 
-for f in *.py; do
-  [ -f "$f" ] || { echo "No top-level *.py files found."; exit 1; }
-  cp "$f" "$STAGE/stubs/"
-done
-for f in README.md .env.example; do
-  [ -f "$f" ] || { echo "$f is missing."; exit 1; }
-  cp "$f" "$STAGE/stubs/"
-done
-[ -f requirements-mcp.txt ] || { echo "requirements-mcp.txt is missing."; exit 1; }
-cp requirements-mcp.txt "$STAGE/stubs/"  # the stubs-mcp venv's pins (post-v1 #46)
-[ -f ops/stubs-backup ] || { echo "ops/stubs-backup is missing."; exit 1; }
-cp -r ops static "$STAGE/stubs/"
+HADEPLOY_OUT="$STAGE/stubs" sh deploy/build.sh
+cp -R README.md .env.example ops "$STAGE/stubs/"
+mkdir "$STAGE/stubs/deploy"
+cp deploy/stubs.initd "$STAGE/stubs/deploy/"  # the installer installs it as /etc/init.d/stubs
+
+# COMMIT, for /healthz and `ha-deploy adopt`: the commit's full SHA, then owner/name of a GitHub origin (else an empty
+# line), the same two lines ha-deploy writes into a release. Only when the payload is that commit: outside git (or in a
+# directory inside some other repository), or with uncommitted or untracked files, there is no COMMIT, and /healthz
+# leaves `commit` out.
+SHA=""
+if [ -z "$(git rev-parse --show-prefix 2>/dev/null)" ]; then
+  SHA=$(git rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null || true)
+fi
+if [ -z "$SHA" ]; then
+  echo "warning: git names no commit for this directory: no COMMIT in the payload, so /healthz will not report a commit" >&2
+elif [ -n "$(git status --porcelain)" ]; then
+  echo "warning: the tree has uncommitted changes: no COMMIT in the payload, so /healthz will not report a commit" >&2
+else
+  REPO=$(git config --get remote.origin.url 2>/dev/null | sed -n 's#^.*github\.com[:/]\([^/]*/[^/]*\)$#\1#p' | sed 's/\.git$//' | grep -E '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$' || true)
+  printf '%s\n%s\n' "$SHA" "$REPO" > "$STAGE/stubs/COMMIT"
+fi
 
 # Clean cache directories portably (avoid find -exec + which BusyBox find can reject)
 find "$STAGE" \( -name __pycache__ -o -name .pytest_cache \) -exec rm -rf {} \; 2>/dev/null || true

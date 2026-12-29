@@ -4,6 +4,10 @@
 # Re-runnable: replaces /opt/stubs, keeps /var/lib/stubs (database and images) and /etc/conf.d/stubs, and only adds
 # settings that are missing from the config.
 #
+# On a host where ha-deploy's release mode deploys the app (/opt/stubs/current exists) it leaves /opt/stubs, the stubs
+# init script and the running stubs service alone: it only adds missing settings, the two root cron jobs, the health
+# checks and the stubs-mcp service (its venv and init script), which ha-deploy does not manage.
+#
 #   sh setup-stubs.sh                       install / upgrade
 #   STUBS_PORT=8774 sh setup-stubs.sh       first install on another port (an existing install keeps its PORT)
 #   sh setup-stubs.sh --uninstall           remove app, service and backup job (keeps data, config and backups)
@@ -59,14 +63,21 @@ if [ -f "$CONF" ]; then
 fi
 case "$PORT" in ""|*[!0-9]*) echo "PORT must be a number."; exit 1 ;; esac
 
+# Under ha-deploy's release mode (deploy/app.toml) the code is /opt/stubs/releases/<sha>, and /opt/stubs/current points
+# at the running one. Upgrades then come from merges to main, not from this installer.
+RELEASE=0
+if [ -e "$APP_DIR/current" ] || [ -L "$APP_DIR/current" ]; then RELEASE=1; fi
+
 echo "==> Installing packages"
 # sqlite is the sqlite3 command the nightly backup uses; the app needs only the py3-* packages.
 apk add --no-cache python3 py3-flask py3-gunicorn py3-jwt py3-cryptography sqlite >/dev/null
 
-[ -x "$MCP_INITD" ] && rc-service stubs-mcp stop >/dev/null 2>&1 || true
-[ -x "$INITD" ] && rc-service "$NAME" stop >/dev/null 2>&1 || true
-if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$PORT\$"; then
-  echo "Port $PORT is already in use by something else. Re-run with STUBS_PORT=<free port>."; exit 1
+if [ "$RELEASE" = 0 ]; then
+  [ -x "$MCP_INITD" ] && rc-service stubs-mcp stop >/dev/null 2>&1 || true
+  [ -x "$INITD" ] && rc-service "$NAME" stop >/dev/null 2>&1 || true
+  if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$PORT\$"; then
+    echo "Port $PORT is already in use by something else. Re-run with STUBS_PORT=<free port>."; exit 1
+  fi
 fi
 
 echo "==> Creating user and folders"
@@ -79,13 +90,22 @@ id "$MCP_USER" >/dev/null 2>&1 || adduser -S -D -H -h /nonexistent -s /sbin/nolo
 mkdir -p "$APP_DIR" "$DATA_DIR/images" "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
-echo "==> Unpacking app to $APP_DIR"
 TMP=$(mktemp -d /tmp/stubs-tmp.XXXXXX 2>/dev/null || mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 sed -n '/^__PAYLOAD_BELOW__$/,$p' "$0" | tail -n +2 | base64 -d | ( cd "$TMP" && tar -xzf - )
-rm -rf "$APP_DIR.new" && mv "$TMP/stubs" "$APP_DIR.new"
-rm -rf "$APP_DIR.old"; [ -d "$APP_DIR" ] && mv "$APP_DIR" "$APP_DIR.old"
-mv "$APP_DIR.new" "$APP_DIR"; rm -rf "$APP_DIR.old" "$TMP"
-chown -R root:root "$APP_DIR"
+if [ "$RELEASE" = 1 ]; then
+  echo "==> $APP_DIR/current exists: the app is deployed by ha-deploy, so $APP_DIR is left as it is"
+  PAYLOAD="$TMP/stubs"         # only the cron jobs are installed from it
+  CODE_DIR="$APP_DIR/current"  # what runs, so what the stubs-mcp venv has to fit
+else
+  echo "==> Unpacking app to $APP_DIR"
+  rm -rf "$APP_DIR.new" && mv "$TMP/stubs" "$APP_DIR.new"
+  rm -rf "$APP_DIR.old"; [ -d "$APP_DIR" ] && mv "$APP_DIR" "$APP_DIR.old"
+  mv "$APP_DIR.new" "$APP_DIR"; rm -rf "$APP_DIR.old"
+  chown -R root:root "$APP_DIR"
+  PAYLOAD="$APP_DIR"
+  CODE_DIR="$APP_DIR"
+fi
 chown -R "$SVC_USER:$SVC_USER" "$DATA_DIR"
 chmod 750 "$DATA_DIR"
 
@@ -155,26 +175,12 @@ add_health_check() {  # add_health_check "Name|url|service" service  (sets HC_AD
 add_health_check "Stubs|http://127.0.0.1:$PORT/healthz|stubs" stubs
 
 # ---------------------------------------------------------------- service
-cat > "$INITD" <<'EOF'
-#!/sbin/openrc-run
-name="stubs"
-description="Stubs concert history (Flask + gunicorn, loopback only)"
-: ${PORT:=8773}
-: ${DATA_DIR:=/var/lib/stubs}
-export HOME=/var/lib/stubs  # newer gunicorn keeps a small control socket under $HOME
-export PORT DATA_DIR CF_TEAM_DOMAIN CF_AUD ADMIN_EMAILS LAN_EDIT LAN_HOSTS PUBLIC_VIEW PUBLIC_POSTERS STUBS_API_KEY STUBS_READ_KEY SETLISTFM_API_KEY GEOCODER_URL MUSICBRAINZ_URL TILE_URL TICKETMASTER_API_KEY LASTFM_API_KEY LASTFM_USER WATCH_NOTIFY_URL WATCH_NOTIFY_FORMAT
-supervisor="supervise-daemon"
-respawn_delay=5
-respawn_max=10
-respawn_period=600
-command="/usr/bin/gunicorn"
-command_args="--preload --workers 2 --threads 4 --timeout 60 --bind 127.0.0.1:${PORT} --chdir /opt/stubs --access-logfile /var/log/stubs.log --error-logfile /var/log/stubs.log app:app"
-command_user="stubs"
-depend() { need net; after firewall; }
-start_pre() { checkpath -f -o stubs:stubs -m 0640 /var/log/stubs.log; }
-EOF
-chmod 755 "$INITD"
+# The tracked init script (deploy/stubs.initd). Under release mode ha-deploy installs it from the release, so it is not
+# replaced here.
+[ "$RELEASE" = 1 ] || install -m 755 "$APP_DIR/deploy/stubs.initd" "$INITD"
 
+# stubs-mcp is not deployed by ha-deploy: this installer owns its user, its venv, its init script, and its first start.
+# It runs mcp_http.py from the same code as the app, and it needs stubs, so OpenRC restarts it with the app.
 cat > "$MCP_INITD" <<'EOF'
 #!/sbin/openrc-run
 name="stubs-mcp"
@@ -196,14 +202,21 @@ case "$(mcp_level "${STUBS_MCP_WRITES:-}")" in
   *) unset STUBS_API_KEY; export STUBS_READ_KEY ;;
 esac
 export STUBS_URL STUBS_MCP_WRITES MCP_HTTP_BIND MCP_HTTP_PORT MCP_HTTP_PATH MCP_PUBLIC_HOSTS CF_ACCESS_AUD MCP_ALLOWED_EMAILS CF_TEAM_DOMAIN
+# Under ha-deploy's release mode the code is the release that /opt/stubs/current points at; after a plain install it is
+# in /opt/stubs itself.
+if [ -e /opt/stubs/current ]; then
+	stubs_dir=/opt/stubs/current
+else
+	stubs_dir=/opt/stubs
+fi
 supervisor="supervise-daemon"
 respawn_delay=5
 respawn_max=10
 respawn_period=600
 command="/opt/stubs-mcp/venv/bin/python"
-command_args="/opt/stubs/mcp_http.py"
+command_args="${stubs_dir}/mcp_http.py"
 command_user="stubs-mcp:stubs-mcp"
-directory="/opt/stubs"
+directory="${stubs_dir}"
 output_log="/var/log/stubs-mcp.log"
 error_log="/var/log/stubs-mcp.log"
 depend() { need net stubs; after firewall; }
@@ -215,21 +228,25 @@ chmod 755 "$MCP_INITD"
 # A pip or network failure only skips stubs-mcp; the app still installs and starts.
 echo "==> Installing the MCP service's venv"
 # shellcheck disable=SC2015  # deliberate: any failure in the chain (including MCP_OK=1) falls through to the warning
-apk add --no-cache py3-pip >/dev/null 2>&1 && python3 -m venv "$MCP_VENV" && "$MCP_VENV/bin/pip" install --no-cache-dir -q -r "$APP_DIR/requirements-mcp.txt" && MCP_OK=1 || { MCP_OK=0; echo "    WARNING: could not set up $MCP_VENV (needs PyPI); stubs-mcp will not start. Re-run this installer to retry."; }
+apk add --no-cache py3-pip >/dev/null 2>&1 && python3 -m venv "$MCP_VENV" && "$MCP_VENV/bin/pip" install --no-cache-dir -q -r "$CODE_DIR/requirements-mcp.txt" && MCP_OK=1 || { MCP_OK=0; echo "    WARNING: could not set up $MCP_VENV (needs PyPI); stubs-mcp is not started by this run. Re-run this installer to retry."; }
 
 echo "==> Installing the nightly backup"
 mkdir -p /etc/periodic/daily
-install -m 755 "$APP_DIR/ops/stubs-backup" "$BACKUP_JOB"
+install -m 755 "$PAYLOAD/ops/stubs-backup" "$BACKUP_JOB"
 echo "==> Installing the hourly concert watch"
 # It asks the running app (with STUBS_API_KEY) to check watched artists; it does nothing until a key is set.
 mkdir -p /etc/periodic/hourly
-install -m 755 "$APP_DIR/ops/stubs-watch" "$WATCH_JOB"
+install -m 755 "$PAYLOAD/ops/stubs-watch" "$WATCH_JOB"
 rc-update add crond default >/dev/null 2>&1 || true
 rc-service crond start >/dev/null 2>&1 || true
 
-echo "==> Starting the service"
 rc-update add "$NAME" default >/dev/null 2>&1 || true
-rc-service "$NAME" start
+if [ "$RELEASE" = 1 ]; then
+  echo "==> Not restarting $NAME: it keeps running the release in $APP_DIR/current"
+else
+  echo "==> Starting the service"
+  rc-service "$NAME" start
+fi
 i=0
 until wget -qO- "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -q ok; do
   i=$((i + 1))
@@ -240,8 +257,10 @@ until wget -qO- "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -q ok; do
   sleep 1
 done
 
-echo "==> Taking a first backup"
-"$BACKUP_JOB" || echo "    (backup reported a problem; see /var/log/stubs-backup.log)"
+if [ "$RELEASE" = 0 ]; then
+  echo "==> Taking a first backup"
+  "$BACKUP_JOB" || echo "    (backup reported a problem; see /var/log/stubs-backup.log)"
+fi
 
 # stubs-mcp starts only once it is configured, and only a service that answers goes into the runlevel and the health
 # checks (an unconfigured one would be flagged, and respawned at boot, for nothing).
@@ -261,6 +280,9 @@ MCP_BIND=$(conf_val MCP_HTTP_BIND); MCP_BIND=${MCP_BIND:-127.0.0.1}
 MCP_PORT=$(conf_val MCP_HTTP_PORT); MCP_PORT=${MCP_PORT:-8774}
 MCP_STATE=off
 if [ "${MCP_OK:-0}" = 1 ] && [ -n "$(conf_val CF_ACCESS_AUD)" ] && [ -n "$(conf_val MCP_PUBLIC_HOSTS)" ] && [ -n "$(conf_val "$(mcp_key_name)")" ]; then
+  # Under release mode nothing above stopped it. Stop it now, so it starts with the init script and the venv this run
+  # just wrote.
+  [ "$RELEASE" = 0 ] || rc-service stubs-mcp stop >/dev/null 2>&1 || true
   if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$MCP_PORT\$"; then
     MCP_STATE=busy
   else
@@ -275,6 +297,8 @@ if [ "${MCP_OK:-0}" = 1 ] && [ -n "$(conf_val CF_ACCESS_AUD)" ] && [ -n "$(conf_
     [ "$MCP_STATE" = up ] || { echo "    stubs-mcp didn't answer; see $MCP_LOG"; tail -n 10 "$MCP_LOG" 2>/dev/null || true; }
   fi
 fi
+# Under release mode a run that did not get as far as starting it did not stop it either.
+if [ "$RELEASE" = 1 ] && [ "$MCP_STATE" = off ] && rc-service stubs-mcp status >/dev/null 2>&1; then MCP_STATE=kept; fi
 if [ "$MCP_STATE" = up ]; then
   rc-update add stubs-mcp default >/dev/null 2>&1 || true
   add_health_check "Stubs MCP|http://$MCP_BIND:$MCP_PORT/healthz|stubs-mcp" stubs-mcp
@@ -282,6 +306,7 @@ fi
 
 echo
 echo "Stubs is running on 127.0.0.1:$PORT (loopback only)."
+[ "$RELEASE" = 0 ] || echo "It is deployed by ha-deploy ($APP_DIR/current -> $(readlink "$APP_DIR/current")): this run only added missing settings, the cron jobs, the health checks and the stubs-mcp service. Upgrades come from merges to main."
 [ -n "${ADDED:-}" ] && echo "Settings added to $CONF:$ADDED"
 [ -n "${HC_ADDED:-}" ] && echo "Added to HEALTH_CHECKS in $OPS_CONF:$HC_ADDED"
 [ -n "${HC_MANUAL:-}" ] && echo "Couldn't edit HEALTH_CHECKS in $OPS_CONF; add these lines:$HC_MANUAL"
@@ -293,6 +318,7 @@ echo "  - Cloudflare Access: an application on <your concerts host>/admin that l
 echo "Config: $CONF   Data: $DATA_DIR   Backups: $BACKUP_DIR   Log: $LOG"
 case "$MCP_STATE" in
   up) echo "Stubs MCP is running (write level: $(mcp_level "$(conf_val STUBS_MCP_WRITES)")): http://$MCP_BIND:$MCP_PORT/healthz   Log: $MCP_LOG" ;;
+  kept) echo "Stubs MCP was left running as it was (see any warning above)." ;;
   failed) echo "Stubs MCP did not come up: see $MCP_LOG" ;;
   busy) echo "Stubs MCP was NOT started: port $MCP_PORT is in use. Set a free MCP_HTTP_PORT in $CONF and re-run this installer." ;;
   *)

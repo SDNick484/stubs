@@ -53,7 +53,7 @@ def test_every_setting_has_env_example_and_add_setting():
             # post-v1 #47: concert watch
             "TICKETMASTER_API_KEY", "LASTFM_API_KEY", "LASTFM_USER", "WATCH_NOTIFY_URL", "WATCH_NOTIFY_FORMAT"} | MCP_KEYS == keys
     env_example, head = _read(".env.example"), _read("installer/setup-head.sh")
-    exports = re.search(r"^export (PORT .*)$", head, re.M)
+    exports = re.search(r"^export (PORT .*)$", _read("deploy/stubs.initd"), re.M)
     assert exports, "the init script exports the settings on one `export PORT ...` line"
     mcp_exports = re.search(r"^export (STUBS_URL .*)$", _mcp_init(), re.M)
     assert mcp_exports, "the stubs-mcp init script exports its settings on one `export STUBS_URL ...` line"
@@ -69,8 +69,9 @@ def test_every_setting_has_env_example_and_add_setting():
 
 def test_installer_binds_loopback_on_8773():
     head = _read("installer/setup-head.sh")
-    assert "--bind 127.0.0.1:${PORT}" in head and "0.0.0.0" not in head
-    assert 'PORT="${STUBS_PORT:-8773}"' in head and ": ${PORT:=8773}" in head
+    initd = _read("deploy/stubs.initd")
+    assert "--bind 127.0.0.1:${PORT}" in initd and "0.0.0.0" not in initd + head
+    assert 'PORT="${STUBS_PORT:-8773}"' in head and ": ${PORT:=8773}" in initd
     import settings
     assert settings.PORT == 8773
 
@@ -92,7 +93,7 @@ def test_payload_has_every_top_level_py():
     assert {"app.py", "settings.py", "db.py", "common.py"} <= set(modules)
     for module in modules:
         assert f"stubs/{module}" in names, module
-    for rel in ("static/index.html", "static/js/main.js", "static/vendor/README.md", "ops/stubs-backup", "README.md",
+    for rel in ("deploy/stubs.initd", "static/index.html", "static/js/main.js", "static/vendor/README.md", "ops/stubs-backup", "README.md",
                 ".env.example", "requirements-mcp.txt", "mcp_server.py", "mcp_http.py", "mcp_remote.py"):
         assert f"stubs/{rel}" in names, rel
     assert not any(n.startswith(("stubs/tests", "stubs/data", "stubs/dist")) or "__pycache__" in n for n in names)
@@ -122,9 +123,27 @@ def test_add_setting_only_adds_missing_keys(tmp_path):
     assert sourced == "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
 
-def test_build_copies_by_glob():
+def test_build_takes_the_app_from_the_release_build():
+    """deploy/build.sh is the one list of what the app needs to run (tests/test_release_static.py compares the two)."""
     build = _read("installer/build.sh")
-    assert "*.py" in build and "README.md" in build and ".env.example" in build and "ops" in build and "static" in build
+    assert 'HADEPLOY_OUT="$STAGE/stubs" sh deploy/build.sh' in build
+    assert "README.md" in build and ".env.example" in build and "ops" in build
+    app = _read("deploy/build.sh")
+    assert "./*.py" in app and "static" in app
+
+
+def test_installer_leaves_a_release_mode_app_alone():
+    """With /opt/stubs/current there, nothing stops, replaces or starts the app (deploy/rehearse.sh runs it)."""
+    head = _read("installer/setup-head.sh")
+    assert '[ "$RELEASE" = 1 ] || install -m 755 "$APP_DIR/deploy/stubs.initd" "$INITD"' in head
+    guarded = head[head.index('RELEASE=0\n'):]
+    for needle in ('rc-service "$NAME" stop', 'mv "$APP_DIR.new" "$APP_DIR"', 'rc-service "$NAME" start'):
+        assert guarded.count(needle) == 1, needle
+        before = guarded[:guarded.index(needle)]
+        # the nearest line at the left margin that opens or closes a block is this mode's `if` or its `else`
+        margin = [x for x in before.splitlines() if re.match(r"(if|else|fi)\b", x)]
+        opener = margin[-1] if margin[-1] != "else" else margin[-2] + " else"
+        assert opener in ('if [ "$RELEASE" = 0 ]; then', 'if [ "$RELEASE" = 1 ]; then else'), needle
 
 
 # ---------------------------------------------------------------- stubs-mcp (post-v1 #46)
@@ -142,8 +161,8 @@ def _shell_fn(name, text):
 def test_mcp_init_script():
     s = _mcp_init()
     for needle in ('name="stubs-mcp"', "[ -r /etc/conf.d/stubs ] && . /etc/conf.d/stubs", 'supervisor="supervise-daemon"',
-                   'command="/opt/stubs-mcp/venv/bin/python"', 'command_args="/opt/stubs/mcp_http.py"',
-                   'command_user="stubs-mcp:stubs-mcp"', 'directory="/opt/stubs"', "/var/log/stubs-mcp.log",
+                   'command="/opt/stubs-mcp/venv/bin/python"', 'command_args="${stubs_dir}/mcp_http.py"',
+                   'command_user="stubs-mcp:stubs-mcp"', 'directory="${stubs_dir}"', "/var/log/stubs-mcp.log",
                    "need net stubs", ": ${STUBS_URL:=http://127.0.0.1:${PORT}}"):
         assert needle in s, needle
     export = next(line for line in s.splitlines() if line.startswith("export STUBS_URL "))
@@ -197,7 +216,7 @@ def test_mcp_user_and_venv():
     assert 'adduser -S -D -H -h /nonexistent -s /sbin/nologin -G "$MCP_USER" "$MCP_USER"' in head
     assert 'addgroup "$MCP_USER" "$SVC_USER"' not in head and 'chmod 750 "$DATA_DIR"' in head
     pip = next(line for line in head.splitlines() if 'pip" install' in line and not line.lstrip().startswith("#"))
-    assert '-r "$APP_DIR/requirements-mcp.txt"' in pip and 'python3 -m venv "$MCP_VENV"' in pip
+    assert '-r "$CODE_DIR/requirements-mcp.txt"' in pip and 'python3 -m venv "$MCP_VENV"' in pip
     assert "||" in pip and "exit" not in pip  # a pip failure skips stubs-mcp, never the app
 
 
@@ -247,7 +266,7 @@ def test_concert_watch_job_is_installed_hourly_and_removed_on_uninstall():
     """Post-v1 #47: ops/stubs-watch runs hourly, through the app (never opening the database as root)."""
     head = _read("installer/setup-head.sh")
     assert "WATCH_JOB=/etc/periodic/hourly/stubs-watch" in head
-    assert 'install -m 755 "$APP_DIR/ops/stubs-watch" "$WATCH_JOB"' in head
+    assert 'install -m 755 "$PAYLOAD/ops/stubs-watch" "$WATCH_JOB"' in head
     assert 'rm -f "$INITD" "$BACKUP_JOB" "$WATCH_JOB"' in head
     job = _read("ops/stubs-watch")
     assert "/admin/api/watch/run" in job and "127.0.0.1:$PORT" in job and "X-API-Key: $STUBS_API_KEY" in job

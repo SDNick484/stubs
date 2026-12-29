@@ -1,0 +1,32 @@
+# What ha-deploy's release mode needs to deploy this repo on every green merge to main
+# (https://github.com/SDNick484/ha-deploy, docs/contract.md). Nothing here is host specific: the
+# health URL and the pins this file must stay inside are in the deploy host's own registry.
+# deploy/rehearse.sh (the CI `release` job) runs a real adopt, deploy, and rollback with it.
+schema = 1
+service_user = "stubs"
+# The Flask app only. stubs-mcp (its own user, its own pip venv in /opt/stubs-mcp) stays the
+# installer's, because a manifest has one service user: its init script runs the mcp_*.py files
+# from /opt/stubs/current, and it needs stubs, so OpenRC restarts it with the app.
+services = ["stubs"]
+# The same list as the first `apk add` in installer/setup-head.sh (tests/test_release_static.py
+# compares them): the app runs on Alpine's own gunicorn and Python packages, so a release holds
+# no venv. py3-pip is not here: only the stubs-mcp venv needs it.
+apk_packages = ["python3", "py3-flask", "py3-gunicorn", "py3-jwt", "py3-cryptography", "sqlite"]
+# The database and images/. Snapshotted before every deploy and put back after a failed one.
+# No snapshot_exclude: images/ is uploaded posters, photos, and ticket stubs, which nothing can
+# make again, and the database names each file, so the two are rolled back together.
+data_dirs = ["/var/lib/stubs"]
+build = ["sh", "deploy/build.sh"]
+# deploy/rehearse.sh prints the cold start it measured (about a second). This is wide enough for a
+# small host that is busy, and for a schema migration at start.
+health_timeout_s = 60
+# Changes to these alone don't change what a release holds, so they don't need a deploy. ops/ is
+# here because the installer, not a release, puts those two jobs in place.
+ignore_paths = [".env.example", ".github", ".gitignore", "CLAUDE.md", "README.md", "deploy/rehearse.sh", "docs", "installer", "ops", "pytest.ini", "requirements-dev.txt", "requirements.txt", "ruff.toml", "tests"]
+
+# No migrate: the app creates and migrates its schema when it starts (db.init_db). No [[cron]]: a
+# manifest job runs as the service user, and both jobs need root, so they stay the copies the
+# installer puts in /etc/periodic: stubs-backup writes /var/backups/stubs (root only), and
+# stubs-watch reads the write key from /etc/conf.d/stubs (root only).
+[init_scripts]
+stubs = "deploy/stubs.initd"
